@@ -1,0 +1,18 @@
+# 凭证
+cookies*.txt
+cookies.txt
+*.db
+
+# 运行时数据
+cache.json
+local_answers.json
+local_questions.json
+*.log
+real-*.log
+run-*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

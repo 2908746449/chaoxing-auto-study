@@ -1,0 +1,136 @@
+---
+name: chaoxing-auto-study
+description: 超星/泛雅（学习通）网课批量刷课与测验答题。适用于"刷课""把某账号的课刷完""章节测验提交""核实刷完没有"这类请求。含 Chrome cookie 自动提取、真实节奏播放防回滚、并发任务点处理、答案库匹配、权威完成度核实。
+---
+
+# 超星刷课
+
+把超星（mooc1.chaoxing.com / mooc1-api.chaoxing.com）的课程任务点刷完：视频、音频、文档、章节测验、作业。
+
+## 什么时候用
+
+用户说"刷这个账号""把课刷完""帮我提交测验""查一下刷完没有"并且是超星/学习通平台。
+
+## 环境
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+```
+
+依赖里有 `ddddocr`（验证码）、`fonttools`（超星自定义字体解码）。macOS 上 `ddddocr` 可能要额外装 onnxruntime。
+
+## 流程
+
+### 1. 抓 cookie
+
+用户在本机 Chrome 登录超星后：
+
+```bash
+cp "$HOME/Library/Application Support/Google/Chrome/Default/Cookies" /tmp/ck.db
+cp "$HOME/Library/Application Support/Google/Chrome/Local State" /tmp/ls.json
+.venv/bin/python extract_cookies.py cookies.txt
+```
+
+解密链路：Keychain `Chrome Safe Storage` → PBKDF2-HMAC-SHA1(salt=`saltysalt`, iter=1003, dklen=16) → AES-128-CBC(IV=16 个空格) → 去掉明文前 32 字节 SHA256 校验值。
+
+`Local State` 必须一起拷，否则新 profile 解不开 cookie。Chrome 在跑也能拷（SQLite 有 WAL，拷主文件通常够用）。
+
+不要问用户要 cookie。用户说"登录了"就直接抓。
+
+### 2. 确认账号 + 列课程
+
+```bash
+.venv/bin/python -c "
+import sys; sys.argv=['x']
+from api.base import Chaoxing, Account
+c=Chaoxing(Account('','')); c.login(login_with_cookies=True)
+print('uid', c.get_uid())
+for co in c.get_course_list():
+    n=len(c.get_course_point(co['courseId'],co['clazzId'],co['cpi'])['points'])
+    print(co.get('courseId'), co.get('clazzId'), 'ch=',n, co.get('title'))
+"
+```
+
+务必先打印真实姓名（日志里的 `当前登录用户`），确认刷的是对的人。cookie 文件串号很常见。
+
+`ch=0` 的课程是教师没发布章节，跳过，别当 bug 修。
+
+### 3. 扫描未完成
+
+```bash
+.venv/bin/python scan_fast.py <courseId> 20   # 视频/音频任务点
+.venv/bin/python verify_finished.py           # 章节级权威口径
+```
+
+`scan_fast.py` 只覆盖视频和音频，因为 `get_job_list` 会跳过 `job` 字段为空的卡片，而文档和作业卡片正好都没有这个字段。**别用 `und=0` 下"刷完了"的结论。**
+
+### 4. 刷课
+
+```bash
+./run_real.sh <courseId> [courseId...]
+```
+
+脚本做的事：把 `course_list` 改成单课 → `CX_FAST=0 CX_VIDEO_RL=3` 启动 `main.py` → 日志写 `real-<courseId>.log`。
+
+**必须 `CX_FAST=0` + `speed=1`**，原因见下面的坑。
+
+### 5. 核实
+
+```bash
+.venv/bin/python verify_finished.py
+```
+
+`未完成章节合计: 0` 才算刷完。这个数字来自章节列表 API 的 `has_finished`，和网页上打勾是同一个数据源，覆盖视频/文档/作业全部类型。
+
+## 关键坑
+
+| 坑 | 现象 | 处理 |
+|---|---|---|
+| **快速模式被回滚** | 当天全绿，第二天长视频 `playTime` 归零、作业提交记录被删 | `CX_FAST=0`、`speed=1`，`playTime` 与真实流逝时间 1:1。服务端按真实时间复核，瞬时报到片尾会被判无效并整批回滚 |
+| **`und=0` 是假完成** | 视频全过但文档没看、作业没交 | 用 `has_finished` 判定，别用 `get_job_list` |
+| **视频上报 403 `code=10`** | 所有视频都报不上去 | 上报 URL 第三段是 `dtoken`，不是 `objectId`。`dtoken` 从 `/ananas/status/{objectid}?k={fid}&flag=normal&ro=0&_dc={ms}` 取，漏 `ro=0&_dc=` 这个接口自己就 403 |
+| **音频 403 `code=6`** | `.mp3/.m4a` 任务全失败 | `dtype` 必须是 `Audio`，不能沿用 `Video` |
+| **`code=21`** | 偶发 403 | 滑动窗口限流。退避重试 8 次（`6*n` 秒），别直接跳过任务点 |
+| **多选题答不对** | 明明答案对，判错 | 多选答案用顿号分隔 `A、C`，写成 `AC` 切不开 |
+| **答案库不生效** | 改了 `local_answers.json` 没用 | `cache.json` 优先级更高，清掉对应条目 |
+| **线程数** | 以为必须单线程 | 实测 20 线程 403 为 0。真实约束是"视频总时长 ÷ 线程数"，不是并发上限 |
+| **90% 阈值** | 以为报 90% 能省时间 | 多数课程服务端不认 90%，要报到片尾才结算。只有结算宽松的课（如劳动教育）认 90%。别指望这个省时间 |
+
+## 参数速查
+
+`config.ini`：
+
+- `jobs` — 并发章节数，20 实测稳定
+- `speed` — 必须 1
+- `study_ratio` — 1.0 全部，<1 只刷前 N 比例
+- `work_redo_enabled` — 测验答错是否自动重做
+- `cover_rate` — 题库覆盖率阈值，到 0.9 才提交
+
+环境变量：
+
+- `CX_FAST=0` — 关闭快速模式（**必须**）
+- `CX_VIDEO_RL` — 上报间隔基数，默认 3，被限流就调大
+- `CX_VIDEO_JITTER` — 额外随机延时，默认 0.3
+
+## 答案库
+
+`local_answers.json`，格式 `{"题干": "答案"}`，程序按 `os.getcwd()` 找。题干预处理会剥首字母、去空格，多选题答案写 `A、C`。
+
+覆盖率不够时程序会跳过该测验（不提交），把缺的题导出到 `local_questions.json`，补完再跑。
+
+主观题（论述/简答）没有标准答案，题库里没有就交空，会得 0 分但不影响任务点完成。
+
+## 目录
+
+```
+api/                 核心：base.py 学习逻辑、decode.py 页面解析、answer.py 答题
+main.py              入口
+config.ini           配置
+extract_cookies.py   Chrome cookie 解密
+scan_fast.py         并发扫描视频/音频任务点
+verify_finished.py   章节级完成度核实
+run_real.sh          真实节奏顺序刷课
+run_courses.sh       快速模式批量刷课（会回滚，仅用于试跑）
+references/api.md    超星接口细节
+references/pitfalls.md  踩坑记录
+```
