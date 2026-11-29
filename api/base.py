@@ -1115,6 +1115,40 @@ class Chaoxing:
         else:
             return StudyResult.SUCCESS
 
+    def study_hyperlink(self, _course, _job) -> StudyResult:
+        """完成超链接类型任务点
+
+        超星的 /ananas/job/hyperlink 接口返回 {"msg":"添加考核点成功","status":true}。
+        不调这个接口, 章节会一直停在未完成(卡片里没有 isPassed 字段可判)。
+        """
+        _session = SessionManager.get_session()
+        _node = re.findall(r'nodeId_(.*?)-', _job.get('otherinfo', '') or '')
+        _knowledgeid = _node[0] if _node else ''
+        _resp = _session.get(
+            "https://mooc1.chaoxing.com/ananas/job/hyperlink",
+            params={
+                "jobid": _job["jobid"],
+                "knowledgeid": _knowledgeid,
+                "courseid": _course["courseId"],
+                "clazzid": _course["clazzId"],
+                "jtoken": _job.get("jtoken", ""),
+                "_dc": get_timestamp(),
+            },
+            timeout=10,
+        )
+        if _resp.status_code != 200:
+            logger.error(f"超链接任务失败 -> [{_resp.status_code}]{_job.get('name')}")
+            return StudyResult.ERROR
+        try:
+            _json = _resp.json()
+        except Exception:
+            _json = {}
+        if _json.get("status") is False:
+            logger.warning(f"超链接任务返回失败 -> {_job.get('name')} {_json.get('msg')}")
+            return StudyResult.ERROR
+        logger.info(f"超链接任务完成 -> {_job.get('name')}")
+        return StudyResult.SUCCESS
+
     def study_work(self, _course, _job, _job_info) -> StudyResult:
         if self.tiku.DISABLE or not self.tiku:
             return StudyResult.SUCCESS

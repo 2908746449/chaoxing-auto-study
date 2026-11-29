@@ -93,3 +93,22 @@ Chrome 里可能同时登录多个超星账号，`Default/Cookies` 只保留最�
 ## 12. 主观题拿 0 分
 
 论述/简答（题型 6）没有标准答案。题库没有就交空，得 0 分但不影响任务点完成。想拿分只能逐题手写，一题 400 字以上。
+
+## 13. 超链接任务点永远刷不完
+
+**现象**：全课只剩 1 个章节未完成，日志里没有任何报错，反复重跑都没变化。
+
+**排查**：该章节的附件是 `type=hyperlink`（外链考核点），不是视频也不是文档。`_process_attachment_cards` 只处理 `video/document/workid/read/live`，其余类型落进 `else` 分支被跳过，章节永远差这一个点。
+
+**特征**：卡片带 `job=true` 和 `jobid`，但**没有 `isPassed` 字段**（和文档、作业一样），所以也不能靠 `isPassed` 判断。
+
+**修复**：加 `hyperlink` 分支，调
+
+```
+GET https://mooc1.chaoxing.com/ananas/job/hyperlink
+    ?jobid=&knowledgeid=&courseid=&clazzid=&jtoken=&_dc=
+```
+
+返回 `{"msg":"添加考核点成功","status":true}`，章节立刻变完成。
+
+**通用规律**：`/ananas/job/{document,hyperlink}` 这类接口是超星给非媒体任务点"记账"用的。遇到新类型先试这个族。

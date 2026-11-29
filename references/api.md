@@ -35,7 +35,7 @@ GET https://mooc1.chaoxing.com/mooc-ans/knowledge/cards
 
 | 字段 | 说明 |
 |---|---|
-| `type` | `video` / `document` / `workid` / `read` / `live` |
+| `type` | `video` / `document` / `workid` / `read` / `live` / `hyperlink` |
 | `jobid` | 任务点 ID。**没有 `jobid` 的是纯资源附件，不算任务点** |
 | `isPassed` | 是否通过。**文档和作业卡片没有这个字段** |
 | `playTime` | 已观看毫秒数 |
@@ -90,6 +90,21 @@ md5(f"[{clazzId}][{userid}][{jobid}][{objectId}]"
 | 6 | dtype 与真实媒体类型不符 | 换成 Audio/Video 重试 |
 | 10 | 无权限 | 检查 dtoken、cookie、URL 第三段 |
 | 21 | 滑动窗口限流 | 退避重试，`6*n` 秒 |
+
+## 非媒体任务点记账
+
+文档和超链接这类任务点没有视频流，靠一个 GET 记账：
+
+```
+GET https://mooc1.chaoxing.com/ananas/job/document|hyperlink
+    ?jobid=&knowledgeid=&courseid=&clazzid=&jtoken=&_dc=
+```
+
+`knowledgeid` 从卡片的 `otherInfo` 里取：`nodeId_{knowledgeid}-cpi_{cpi}`。
+
+超链接返回 `{"msg":"添加考核点成功","status":true}`。不调这个接口，章节会永远停在未完成，而且卡片里没有 `isPassed` 字段提示你。
+
+超链接卡片特征：`type=hyperlink`、`job=true`、`jobid` 存在、`property.href` 是目标地址。
 
 ## 作业/测验
 

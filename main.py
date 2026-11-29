@@ -312,6 +312,10 @@ def process_job(chaoxing: Chaoxing, course: dict, job: dict, job_info: dict, spe
     elif job["type"] == "workid":
         logger.trace(f"识别到章节检测任务, 任务章节: {course['title']}")
         return chaoxing.study_work(course, job, job_info)
+    # 超链接任务
+    elif job["type"] == "hyperlink":
+        logger.trace(f"识别到超链接任务, 任务章节: {course['title']}")
+        return chaoxing.study_hyperlink(course, job)
     # 阅读任务
     elif job["type"] == "read":
         logger.trace(f"识别到阅读任务, 任务章节: {course['title']}")

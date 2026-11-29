@@ -284,6 +284,10 @@ def _process_attachment_cards(cards: List[Dict[str, Any]]) -> List[Dict[str, Any
             work_job = _process_work_task(card)
             if work_job:
                 job_list.append(work_job)
+        elif card_type == "hyperlink":
+            link_job = _process_hyperlink_task(card)
+            if link_job:
+                job_list.append(link_job)
         else:
             logger.warning(f"Unknown card type: {card_type}")
             logger.warning(card)
@@ -376,6 +380,27 @@ def _process_work_task(card: Dict[str, Any]) -> Dict[str, Any]:
         "mid": card.get("mid", ""),
         "enc": card.get("enc", ""),
         "aid": card.get("aid", "")
+    }
+
+
+def _process_hyperlink_task(card: Dict[str, Any]) -> Dict[str, Any]:
+    """处理超链接类型任务
+
+    超星把外链做成任务点: type=hyperlink, property.module=hyperlink,
+    property.href 是目标地址。这类卡片带 job=true 和 jobid, 但没有 isPassed 字段,
+    必须显式调用 /ananas/job/hyperlink 才会记账, 否则章节永远停在未完成。
+    """
+    prop = card.get("property", {}) or {}
+    return {
+        "type": "hyperlink",
+        "jobid": card.get("jobid", ""),
+        "otherinfo": card.get("otherInfo", ""),
+        "jtoken": card.get("jtoken", ""),
+        "mid": card.get("mid", ""),
+        "enc": card.get("enc", ""),
+        "aid": card.get("aid", ""),
+        "name": prop.get("title") or prop.get("textValue") or "超链接",
+        "href": prop.get("href", ""),
     }
 
 
