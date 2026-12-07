@@ -112,3 +112,49 @@ GET https://mooc1.chaoxing.com/ananas/job/hyperlink
 返回 `{"msg":"添加考核点成功","status":true}`，章节立刻变完成。
 
 **通用规律**：`/ananas/job/{document,hyperlink}` 这类接口是超星给非媒体任务点"记账"用的。遇到新类型先试这个族。
+
+## 14. 视频内"互动测验"（弹题）不算任务点，但会单独漏分
+
+**现象**：`verify_finished.py` 报 0 未完成，学生端/教师端统计页
+`https://stat2-ans.chaoxing.com/stat2/study-videoTest/index?courseid=&cpi=&clazzid=&ut=s`
+却显示有视频"未完成"。
+
+**这是两套口径**：任务点看章节 `has_finished`；弹题是视频播放中第 N 秒弹出的互动题，单独计互动分。
+
+**查剩余弹题**（含题目、选项、正确答案、弹出时间点）：
+
+```
+GET https://stat2-ans.chaoxing.com/study-videoTest/finish?courseid=&cpi=&clazzid=&ut=s
+```
+
+返回 `count` = 未完成弹题的视频数，每条带 `name / knowledgeName / finished / questionCount / finishQuestionCount`。
+`count=0` 即全部答完。
+
+**取题目内容**（播放器初始化接口，顺便泄露正确答案）：
+
+```
+GET https://mooc1.chaoxing.com/mooc-ans/richvideo/initdatawithviewer
+    ?mod=insertvideo&mid={mid}&clazzid=&courseid=&knowledgeid=&cpi=&ut=s&ktoken=
+```
+
+返回 `datas[0]`：`resourceId / description / questionType / startTime / options[{name,description,isRight}]`。
+
+**提交接口拿不到**：`/question/quiz-validation` 要播放器会话签名（`memberinfo` 等参数，缺一项就
+`{"msg":"参数无效2/3"}`），`/mooc-ans/richvideo/qv` 一律返回 `{}`。**不要硬造，用浏览器补答。**
+
+**浏览器补答流程**（Chrome + CDP）：
+
+1. `--user-data-dir=/tmp/cxprof --remote-debugging-port=9333 --no-sandbox --disable-gpu`
+   （profile 只拷 `Local State` + `Default/Cookies` 即可；在工具沙箱里必须加 `--no-sandbox`，
+   否则 GPU/network service 崩溃 `GPU process isn't usable`）。
+   cookie 若没带过去，用 CDP `Network.setCookie` 逐条写入 `cookies.txt` 更稳。
+2. 打开 `mooc1.chaoxing.com/mooc-ans/knowledge/cards?clazzid=&courseid=&knowledgeid=&num=0&ut=s&cpi=`。
+3. 播放器在 iframe `ananas/modules/video/index.html` 里，同源可直接
+   `document.querySelector('iframe').contentWindow.document` 取 `video`。
+4. `v.currentTime = startTime - 8; v.play()`，到点后弹窗出现：
+   `ul.tkItem_ul > li.ans-videoquiz-opt` 是选项，提交按钮 `#videoquiz-submit`，
+   答对后 `#videoquiz-continue` 继续播放。
+5. 补答完让它自然播到片尾（别停在中间），保证上报轨迹连续、不会把已完成的进度覆盖成中途值。
+
+**已验证**：`cpi=567408999` 的 269200227，弹题答对后 `finish` 接口 `count` 从 1 变 0，
+`verify_finished.py` 仍是 133/133，视频进度未回滚。

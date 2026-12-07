@@ -45,6 +45,10 @@ cp "$HOME/Library/Application Support/Google/Chrome/Local State" /tmp/ls.json
 
 # 4. 核实
 .venv/bin/python verify_finished.py   # 未完成章节合计: 0 才算完
+
+# 5. 视频内互动测验（弹题）— 和任务点是两套口径，必须单独查
+.venv/bin/python check_video_quiz.py <courseId>
+.venv/bin/python fix_video_quiz.py <courseId>   # 起 Chrome 自动补答
 ```
 
 ## 性能
@@ -62,6 +66,8 @@ config.ini           配置（jobs / speed / cover_rate 等）
 extract_cookies.py   Chrome cookie 解密（Keychain + PBKDF2 + AES-CBC）
 scan_fast.py         并发扫描视频/音频任务点
 verify_finished.py   章节级权威核实
+check_video_quiz.py  列出未完成的视频弹题
+fix_video_quiz.py    弹题自动补答（Chrome + CDP）
 run_real.sh          真实节奏顺序刷课
 references/api.md    接口细节（URL、参数、enc 算法、返回码）
 references/pitfalls.md  踩坑记录

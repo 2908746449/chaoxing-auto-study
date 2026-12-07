@@ -1,6 +1,6 @@
 ---
 name: chaoxing-auto-study
-description: 超星/泛雅（学习通）网课批量刷课与测验答题。适用于"刷课""把某账号的课刷完""章节测验提交""核实刷完没有"这类请求。含 Chrome cookie 自动提取、真实节奏播放防回滚、并发任务点处理、答案库匹配、权威完成度核实。
+description: 超星/泛雅（学习通）网课批量刷课与测验答题。适用于"刷课""把某账号的课刷完""章节测验提交""核实刷完没有""视频弹题没做"这类请求。含 Chrome cookie 自动提取、真实节奏播放防回滚、并发任务点处理、答案库匹配、权威完成度核实、视频内互动测验（弹题）自动补答。
 ---
 
 # 超星刷课
@@ -82,6 +82,24 @@ for co in c.get_course_list():
 
 `未完成章节合计: 0` 才算刷完。这个数字来自章节列表 API 的 `has_finished`，和网页上打勾是同一个数据源，覆盖视频/文档/作业全部类型。
 
+### 6. 核查并补答视频弹题
+
+**这一步不能省。** 章节任务点和弹题是两套口径：`verify_finished.py` 报 0 未完成，视频里的互动测验仍可能有遗留，学生端/教师端统计页会显示"未完成"。
+
+```bash
+.venv/bin/python check_video_quiz.py <courseId>    # 列出未完成的弹题
+.venv/bin/python fix_video_quiz.py <courseId>      # 自动补答（起 Chrome + CDP）
+```
+
+`check_video_quiz.py` 打 `stat2-ans.chaoxing.com/study-videoTest/finish`，`count` 就是未答完弹题的视频数。
+
+`fix_video_quiz.py` 做的事：查弹题 → 用 `richvideo/initdatawithviewer` 取题干和正确选项（接口直接给 `isRight`）→ 起带调试端口的 Chrome（`--no-sandbox`，否则沙箱内 GPU 进程崩）→ 注入 cookie → 打开章节页 → 跳到弹题时间点 → 点正确选项 → 提交 → 继续播到片尾。
+
+提交接口拿不到（`/question/quiz-validation` 要播放器签名，缺参数报"参数无效2/3"；`/richvideo/qv` 恒返回 `{}`），**不要试图伪造请求**，只能走浏览器。
+
+补答完让视频自然播到片尾（`--no-tail` 可跳过），避免上报轨迹断在中途覆盖已完成的进度。实测补答后 `finish` 的 `count` 归 0，`verify_finished.py` 仍 133/133，进度未回滚。
+
+
 ## 关键坑
 
 | 坑 | 现象 | 处理 |
@@ -96,6 +114,7 @@ for co in c.get_course_list():
 | **线程数** | 以为必须单线程 | 实测 20 线程 403 为 0。真实约束是"视频总时长 ÷ 线程数"，不是并发上限 |
 | **90% 阈值** | 以为报 90% 能省时间 | 多数课程服务端不认 90%，要报到片尾才结算。只有结算宽松的课（如劳动教育）认 90%。别指望这个省时间 |
 | **超链接任务点** | 全课只剩 1 章死活不完成，日志无报错 | `type=hyperlink` 的卡片要走 `/ananas/job/hyperlink` 记账，否则永远差一个点。同族接口还有 `/ananas/job/document` |
+| **视频弹题遗留** | 章节全绿，统计页仍显示"未完成" | 弹题单独计分，跑 `check_video_quiz.py` 查、`fix_video_quiz.py` 补答，别只看 `has_finished` |
 
 ## 参数速查
 
@@ -130,6 +149,8 @@ config.ini           配置
 extract_cookies.py   Chrome cookie 解密
 scan_fast.py         并发扫描视频/音频任务点
 verify_finished.py   章节级完成度核实
+check_video_quiz.py  列出未完成的视频弹题
+fix_video_quiz.py    弹题自动补答（Chrome + CDP）
 run_real.sh          真实节奏顺序刷课
 run_courses.sh       快速模式批量刷课（会回滚，仅用于试跑）
 references/api.md    超星接口细节
