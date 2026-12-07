@@ -99,6 +99,32 @@ for co in c.get_course_list():
 
 补答完让视频自然播到片尾（`--no-tail` 可跳过），避免上报轨迹断在中途覆盖已完成的进度。实测补答后 `finish` 的 `count` 归 0，`verify_finished.py` 仍 133/133，进度未回滚。
 
+### 7. 章节学习次数（看老师要求，可选）
+
+**视频播放不产生学习次数。** 统计页的"章节学习次数"（`pv`）只统计打开章节页面的行为，由 `fystat-ans.chaoxing.com/log/setlog` 记录；刷课上报的是视频 `playTime`，两者互不相干。所以课刷完 pv 可能还是个位数。
+
+查真实数据（`pv` = 章节学习次数，`jobFinish` = 任务点完成数）：
+
+```
+GET https://stat2-ans.chaoxing.com/study-rank/data?courseid=&cpi=&clazzid=&ut=s
+```
+
+两种跑法：
+
+```bash
+# A. 串行: main.py 刷完课再计次(默认关闭, 需 add_learning_count=true + target_count)
+#    慢, 但一条命令搞定
+
+# B. 并行: 刷课的同时另起一个进程刷次数 —— 推荐
+./run_real.sh 269200227 &
+.venv/bin/python add_count.py 269200227 --target 200
+```
+
+计次是纯 I/O 等待（每次访问后停 30 秒），和视频播放不抢资源，并行不会拖慢刷课。对 133 章 + 200 次的课，并行能省掉一整段约 1.5 小时的等待。
+
+`--interval` 可调小提速，但 30 秒是模拟前端心跳间隔的下限，再小就明显不像人了。**纯访问页面刷次数是超星判定刷课的典型特征，别把 target 设得离谱。**
+
+
 
 ## 关键坑
 
@@ -151,6 +177,7 @@ scan_fast.py         并发扫描视频/音频任务点
 verify_finished.py   章节级完成度核实
 check_video_quiz.py  列出未完成的视频弹题
 fix_video_quiz.py    弹题自动补答（Chrome + CDP）
+add_count.py         单独刷章节学习次数（可与刷课并行）
 run_real.sh          真实节奏顺序刷课
 run_courses.sh       快速模式批量刷课（会回滚，仅用于试跑）
 references/api.md    超星接口细节
