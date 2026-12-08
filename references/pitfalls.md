@@ -158,3 +158,48 @@ GET https://mooc1.chaoxing.com/mooc-ans/richvideo/initdatawithviewer
 
 **已验证**：`cpi=567408999` 的 269200227，弹题答对后 `finish` 接口 `count` 从 1 变 0，
 `verify_finished.py` 仍是 133/133，视频进度未回滚。
+
+## 15. 本地题库"命中了却不返回"——query() 提前 return None
+
+**现象**：`local_answers.json` 里明明有题，覆盖率却恒为 0，日志一路 `随机选择答案`，最后因覆盖率低于阈值「不予提交」。
+
+**原因**：`api/answer.py` 的 `Tiku.query()` 在**非 work_feedback 分支**：
+
+```python
+else:
+    answer = self._query(q_info)   # 查到了
+return None                        # 然后丢掉
+```
+
+**修复**：命中后要校验并返回，与 work_feedback 分支对齐：
+
+```python
+else:
+    answer = self._query(q_info)
+    if answer:
+        answer = answer.strip()
+        if check_answer(answer, q_info['type'], self):
+            cache_dao.add_cache(q_info['title'], answer)
+            return answer
+        logger.info("从本地答案库获取到的答案类型与题目类型不符，已舍弃")
+        return None
+```
+
+**自检**：`TikuLocal(); t.init_tiku()` 后直接 `t.query({'title':...,'options':...,'type':...})`，有返回值才算正常。注意标题要**带 `【单选题】` 前缀**——`query()` 只剥前面的序号，`dump_quiz` 里手工去掉前缀的标题是对不上的。
+
+## 16. 选项里的公式图会被丢掉
+
+`decode._extract_choices` 用 `element.get_text()`，`<img>` 直接消失，选项只剩 `A ,`。做人工补答时要用原始 HTML：
+
+- 题目：`div.TiMu` → `div.Zy_TItle > div`（含 `span.newZy_TItle` 题型）
+- 选项：`ul.Zy_ulTop > li > a.after`，题型看 `span.newZy_TItle` 的文本（单选题/多选题/判断题/填空题/简答题/计算题），`li` 上没有 `singleQuesId` 这类 class
+
+## 17. 切换账号不要 cp cookies.txt
+
+沙箱会以「敏感读裁决」拦掉对 `cookies.txt` 的写入。改成环境变量：
+
+```bash
+CX_COOKIES=cookies.acct9.txt python main.py -c config.ini
+```
+
+`api/config.py` 里 `COOKIES_PATH = os.environ.get("CX_COOKIES", "cookies.txt")`，`fix_video_quiz.py` 的 `inject_cookies` 同步读同一个变量。

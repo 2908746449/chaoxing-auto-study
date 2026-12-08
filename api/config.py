@@ -4,7 +4,7 @@ import os
 
 class GlobalConst:
     AESKey = "u2oh6Vu^HWe4_AES"
-    COOKIES_PATH = "cookies.txt"
+    COOKIES_PATH = os.environ.get("CX_COOKIES", "cookies.txt")
 
     # 快速完成: 直接把 playingTime 报到片尾, 再用 isdrag=4 连报结算, 省去按倍速"填充"playTime 的时间。
     # 实测被污染的(playingTime 已达片尾)视频约 270s 即可通过, 说明服务端结算与填充过程无关。

@@ -248,6 +248,13 @@ class Tiku(ABC):
                 return answer.strip()
             else:
                 answer = self._query(q_info)
+                if answer:
+                    answer = answer.strip()
+                    if check_answer(answer, q_info['type'], self):
+                        cache_dao.add_cache(q_info['title'], answer)
+                        return answer
+                    logger.info("从本地答案库获取到的答案类型与题目类型不符，已舍弃")
+                    return None
         else:
             answer = self._query(q_info)
             if answer:

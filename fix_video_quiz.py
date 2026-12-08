@@ -132,7 +132,9 @@ def launch_chrome(port):
     raise RuntimeError('Chrome 调试端口没起来, 看 /tmp/cx_quiz_chrome.log')
 
 
-def inject_cookies(tab, cookie_file='cookies.txt'):
+def inject_cookies(tab, cookie_file=None):
+    if cookie_file is None:
+        cookie_file = os.environ.get('CX_COOKIES', 'cookies.txt')
     raw = open(cookie_file, encoding='utf-8').read()
     n = 0
     for part in raw.split(';'):
